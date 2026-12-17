@@ -1,0 +1,38 @@
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Confidential files
+.env
+.env.*
+!.env.example
+
+# Database
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+
+# Generated files
+*_QR.png
+*.log
+
+# Editor settings
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
