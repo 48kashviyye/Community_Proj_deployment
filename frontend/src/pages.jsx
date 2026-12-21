@@ -78,20 +78,77 @@ export function Records({kind,workspace,user,actions}){
 
 export function Identify({workspace,actions}){
   const [mode,setMode]=useState('tag'),[value,setValue]=useState(''),[scan,setScan]=useState(false),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[cached,setCached]=useState(false)
+    
   async function lookup(newValue=value,newMode=mode){
-    const input=newValue.trim();setError('');setResult(null);setCached(false)
-    if(!input){setError('Enter an animal tag or RFID value.');return}
+    const input = newValue.trim()
+
+    setError('')
+    setResult(null)
+    setCached(false)
+
+    if (!input) {
+      setError('Enter an animal tag or RFID value.')
+      return
+    }
+
     setBusy(true)
-    try{
-      if(!navigator.onLine || workspace.connected===false){
-        const local=workspace.records.animals.find(a=>!a.pending&&(newMode==='tag'?a.animal_tag:a.rfid)===input)
-        if(!local)throw new Error('Animal not found in the local cache. Connect to search the backend.')
-        setCached(true);setResult(local)
-      }else{
-        setResult(await workspace.fetchApi('/animals/lookup?'+newMode+'='+encodeURIComponent(input)))
+
+    try {
+      let qrAnimalId = null
+
+      try {
+        const scannedUrl = new URL(input)
+        if (scannedUrl.origin === window.location.origin) {
+          qrAnimalId = scannedUrl.searchParams.get('animal')
+        }
+      } catch {}
+
+      if (qrAnimalId) {
+        if (!/^\d+$/.test(qrAnimalId)) {
+          throw new Error('Invalid animal QR code.')
+        }
+
+        if (!navigator.onLine || workspace.connected === false) {
+          const local = workspace.records.animals.find(
+            a => String(a.id) === qrAnimalId && !a.pending
+          )
+
+          if (!local) {
+            throw new Error('Animal not found in local cache. Connect to the backend.')
+          }
+
+          setCached(true)
+          setResult(local)
+        } else {
+          setResult(await workspace.fetchApi('/animals/' + qrAnimalId))
+        }
+
+      } else if (!navigator.onLine || workspace.connected === false) {
+        const local = workspace.records.animals.find(
+          a => !a.pending &&
+          (newMode === 'tag' ? a.animal_tag : a.rfid) === input
+        )
+
+        if (!local) {
+          throw new Error('Animal not found in local cache. Connect to search the backend.')
+        }
+
+        setCached(true)
+        setResult(local)
+
+      } else {
+        setResult(await workspace.fetchApi(
+          '/animals/lookup?' + newMode + '=' + encodeURIComponent(input)
+        ))
       }
-    }catch(e){setError(e.message)}finally{setBusy(false)}
+
+    } catch(e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
   }
+
   return <><PageHeader title="Identify livestock" description="Find an accessible animal by its unique QR tag or RFID identifier."/><div className="identify-grid"><section className="panel identify-panel"><div className="identify-icon"><ScanLine size={31}/></div><h2>Animal lookup</h2><div className="tabs"><button className={mode==='tag'?'active':''} onClick={()=>{setMode('tag');setValue('');setResult(null);setError('')}}><QrCode size={17}/> QR / Tag</button><button className={mode==='rfid'?'active':''} onClick={()=>{setMode('rfid');setValue('');setResult(null);setError('')}}><ScanLine size={17}/> RFID</button></div><form onSubmit={e=>{e.preventDefault();lookup()}}><Field label={mode==='tag'?'Animal identification tag':'RFID identifier'} hint={mode==='rfid'?'Enter a tag read from your compatible device, or type it manually.':'Scan or enter the unique LST- tag.'}><input value={value} onChange={e=>setValue(e.target.value)} placeholder={mode==='tag'?'LST-…':'RF-001'} required/></Field><Button className="full" disabled={busy}><Search size={17}/> {busy?'Searching…':'Find animal'}</Button></form>{mode==='tag'&&<Button variant="secondary" className="full" onClick={()=>setScan(true)}><QrCode size={18}/> Scan QR code / image</Button>}{error&&<div className="alert error">{error}</div>}</section><section className="panel lookup-result"><h2>Lookup result</h2>{result?<><div className="animal-card-top"><AnimalAvatar animal={result} size="large"/><div><h3>{result.name}</h3><p>{result.species} · {result.breed||'Breed not recorded'}</p></div></div><div className="profile-grid"><div><span>Tag</span><strong>{result.animal_tag}</strong></div><div><span>RFID</span><strong>{result.rfid||'—'}</strong></div></div>{cached&&<Badge status="pending">Cached record</Badge>}<Button onClick={()=>actions.details(result)}>Open animal record <ArrowRight size={17}/></Button></>:<Empty title="Ready to identify" detail="Use the lookup form to find an animal in your records."/>}</section></div>{scan&&<QRScanner onClose={()=>setScan(false)} onDetected={code=>{setScan(false);setMode('tag');setValue(code);lookup(code,'tag')}}/>}</>
 }
 
