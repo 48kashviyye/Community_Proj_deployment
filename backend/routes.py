@@ -197,12 +197,20 @@ def assign_vet(animal_id):
 @login_required
 def animal_qr(animal_id):
     animal = animal_or_404(animal_id)
-    # Encodes only the unique tag, not private health information.
+
+    frontend_url = "https://livestock-tracker-frontend-five.vercel.app"
+    qr_url = f"{frontend_url}/?animal={animal.id}"
+
     output = BytesIO()
-    qrcode.make(animal.animal_tag).save(output, format="PNG")
+    qrcode.make(qr_url).save(output, format="PNG")
     output.seek(0)
-    return send_file(output, mimetype="image/png", download_name=f"{animal.animal_tag}.png",
-                     max_age=0)
+
+    return send_file(
+        output,
+        mimetype="image/png",
+        download_name=f"{animal.animal_tag}.png",
+        max_age=0
+    )
 
 
 @api.get("/animals/lookup")
