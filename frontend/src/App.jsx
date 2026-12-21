@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState} from 'react'
+import React,{useCallback,useEffect,useRef,useState} from 'react'
 import {LayoutDashboard,PawPrint,ClipboardPlus,Syringe,ScanLine,CloudUpload,Settings,LogOut,Menu,X,ChevronRight,ShieldCheck,ArrowRight,Wifi,WifiOff,LoaderCircle,CheckCircle2,AlertTriangle,UserRound,Eye,EyeOff,Download,Info,CalendarClock,Stethoscope,LockKeyhole} from 'lucide-react'
 import {request} from './api'
 import useWorkspace from './useWorkspace'
@@ -65,16 +65,60 @@ function Auth({onAuth,authMessage}){
 function QRDialog({animal,workspace,onClose,notify}){
   const [url,setUrl]=useState(''),[error,setError]=useState('')
   useEffect(()=>{let alive=true,objectUrl;workspace.fetchApi('/animals/'+animal.id+'/qr',{blob:true}).then(blob=>{objectUrl=URL.createObjectURL(blob);if(alive)setUrl(objectUrl);else URL.revokeObjectURL(objectUrl)}).catch(err=>{if(alive)setError(err.message)});return()=>{alive=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}},[animal.id,workspace.fetchApi])
-  return <Modal title={animal.name+' — QR identification'} subtitle="This QR contains only the unique animal tag." onClose={onClose}><div className="qr-content">{error?<div className="alert error">{error}</div>:url?<img src={url} alt={'QR code for '+animal.name}/>:<LoaderCircle className="spin" size={36}/>}<code>{animal.animal_tag}</code>{url&&<a className="btn btn-primary" href={url} download={animal.name.replace(/[^a-zA-Z0-9_-]/g,'_')+'_QR.png'}><Download size={18}/> Download PNG</a>}<Button variant="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(animal.animal_tag);notify('Animal tag copied.')}catch{notify('Copy failed. Select the tag text manually.','error')}}}>Copy animal tag</Button></div></Modal>
+  return <Modal title={animal.name+' — QR identification'} subtitle="Scan this QR code to open the animal's digital profile." onClose={onClose}><div className="qr-content">{error?<div className="alert error">{error}</div>:url?<img src={url} alt={'QR code for '+animal.name}/>:<LoaderCircle className="spin" size={36}/>}<code>{animal.animal_tag}</code>{url&&<a className="btn btn-primary" href={url} download={animal.name.replace(/[^a-zA-Z0-9_-]/g,'_')+'_QR.png'}><Download size={18}/> Download PNG</a>}<Button variant="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(animal.animal_tag);notify('Animal tag copied.')}catch{notify('Copy failed. Select the tag text manually.','error')}}}>Copy animal tag</Button></div></Modal>
 }
 function Workspace({session,onLogout,onExpired,onUser}){
   const workspace=useWorkspace(session,onExpired),user=session.user
+  const requestedAnimalId = new URLSearchParams(window.location.search).get('animal')
+  const qrHandled = useRef(false)
   const [page,setPage]=useState(navPage),[mobile,setMobile]=useState(false),[selected,setSelected]=useState(null),[modal,setModal]=useState(null),[toast,setToast]=useState(null)
   const notify=useCallback((text,type='success')=>setToast({text,type,id:Date.now()}),[])
   const close=useCallback(()=>setModal(null),[])
   useEffect(()=>{if(!toast)return;let id=setTimeout(()=>setToast(null),4500);return()=>clearTimeout(id)},[toast])
   const navigate=useCallback(p=>{setPage(p);setMobile(false);if(p!=='detail')setSelected(null);location.hash=p==='detail'?'animals':p;window.scrollTo({top:0,behavior:'instant'})},[])
   useEffect(()=>{function change(){setPage(p=>p==='detail'&&location.hash==='#animals'?p:navPage());setMobile(false)}window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[])
+  
+  useEffect(() => {
+    if (!workspace.ready || !requestedAnimalId || qrHandled.current) return
+
+    qrHandled.current = true
+
+    // Remove the QR parameter after retrieving it.
+    window.history.replaceState(
+      {},
+      '',
+      window.location.pathname + window.location.hash
+    )
+
+    if (!/^\d+$/.test(requestedAnimalId)) {
+      notify('Invalid animal QR link.', 'error')
+      return
+    }
+
+    let active = true
+
+    workspace.fetchApi('/animals/' + requestedAnimalId)
+      .then(animal => {
+        if (!active) return
+
+        setSelected(animal)
+        setPage('detail')
+        setMobile(false)
+        location.hash = 'animals'
+        window.scrollTo({ top: 0, behavior: 'instant' })
+      })
+      .catch(error => {
+        if (active) {
+          notify('Could not open animal profile: ' + error.message, 'error')
+          navigate('animals')
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [workspace.ready, workspace.fetchApi, requestedAnimalId, notify, navigate])
+
   const selectedAnimal=selected&&(workspace.records.animals.find(a=>a.id===selected.id||(selected.client_id&&a.client_id===selected.client_id))||null)
   const actions={
     details:a=>{setSelected(a);navigate('detail');if(!workspace.records.animals.some(x=>x.id===a.id))workspace.refresh()},
